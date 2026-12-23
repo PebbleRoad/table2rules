@@ -504,3 +504,46 @@ def test_inline_script_tag_excluded_from_cell_text() -> None:
     assert report.tables[0].render_mode == "rules"
     assert "var x" not in text
     assert "4,200,000" in text
+
+
+def _headless(*rows: tuple) -> str:
+    body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows)
+    return f"<table>{body}</table>"
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        # fuller than the totals rows below it, so it was promoted to header
+        [("1", "BABY POTATO", "50,500"), ("1", "TUNA", "67,000"), ("Total", "", "117,500")],
+        # one figure among three headings
+        [("ICED", "TT", "20,000"), ("ICED", "GT", "22,000"), ("CASH", "42,000", "")],
+        # the amount sits inside the text
+        [("SOUP 1 43.636", "43,636", "A"), ("TEA 1 3.000", "3,000", ""), ("DUE", "46,636", "A")],
+    ],
+)
+def test_a_line_item_is_not_guessed_as_the_header(rows: list) -> None:
+    text, report = process_tables_with_stats(_headless(*rows), format="rules")
+    assert report.tables[0].render_mode == RENDER_MODE_FLAT
+    assert " | ".join(rows[0]) in text and " | ".join(rows[1]).rstrip() in text
+
+
+def test_an_item_name_on_its_own_line_is_not_a_header() -> None:
+    html = (
+        '<table><tr><td colspan="2">ICED TEA</td><td></td></tr>'
+        "<tr><td>1</td><td>@20.000</td><td>20.000</td></tr>"
+        '<tr><td colspan="2">HOT TEA</td><td></td></tr>'
+        "<tr><td>1</td><td>@15.000</td><td>15.000</td></tr></table>"
+    )
+    assert "ICED TEA:" not in process_tables_with_stats(html, format="rules")[0]
+
+
+def test_guessed_and_marked_headers_that_are_labels_stay() -> None:
+    years = _headless(("", "2025", "2024"), ("Income", "1,082", "937"), ("Tax", "82", "37"))
+    text, report = process_tables_with_stats(years, format="rules")
+    assert report.tables[0].render_mode == RENDER_MODE_RULES and "Income | 2025: 1,082" in text
+    marked = (
+        "<table><thead><tr><th>Item</th><th>10,000</th><th>20,000</th></tr></thead>"
+        "<tr><td>Fee</td><td>5</td><td>9</td></tr></table>"
+    )
+    assert process_tables_with_stats(marked, format="rules")[1].tables[0].gate_ok

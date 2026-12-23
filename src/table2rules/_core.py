@@ -563,7 +563,9 @@ def _process_table_with_gate(table_html: str) -> Tuple[List[LogicRule], GateResu
     _mark_rowgroup_bands(grid)
     _mark_label_only_rowgroups(grid)
     rules = clean_rules(_build_rules(grid))
-    gate = assess_confidence(grid, rules)
+    # Asked of the source: in the repaired table a guessed header looks the same.
+    marked = BeautifulSoup(table_html, "html.parser").find(["thead", "th"]) is not None
+    gate = assess_confidence(grid, rules, source_headers=marked)
     if not gate.ok:
         return [], gate
     return rules, gate
