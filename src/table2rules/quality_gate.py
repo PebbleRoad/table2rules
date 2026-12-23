@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from .models import LogicRule
 
@@ -66,11 +67,24 @@ def check_invariants(grid: List[List[Dict]], rules: List[LogicRule]) -> Tuple[bo
     return len(reasons) == 0, sorted(set(reasons))
 
 
-def assess_confidence(grid: List[List[Dict]], rules: List[LogicRule]) -> GateResult:
+# A cell that ends in an amount: "20,000", "Rp35.000", "9.500,00", "Coffee 4.50",
+# "BURGER 60000". Not a bare year, nor a date ("31.12.25").
+_ENDS_IN_AMOUNT = re.compile(
+    r"(?<![\d.,])(?:\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{2})?|\d+[.,]\d{2}|\d{5,})\s*$"
+)
+
+
+def assess_confidence(
+    grid: List[List[Dict]], rules: List[LogicRule], source_headers: Optional[bool] = None
+) -> GateResult:
     """
     Conservative fail-open gate:
     - Hard-fail on invariant violations.
     - Soft score combines data coverage and header attachment.
+
+    ``source_headers``: whether the SOURCE marked any header (``<thead>`` or
+    ``<th>``). The grid cannot say: repair marks a row it guessed the same way.
+    ``None`` reads it off the grid.
     """
     ok, inv_reasons = check_invariants(grid, rules)
     if not ok:
@@ -113,11 +127,15 @@ def assess_confidence(grid: List[List[Dict]], rules: List[LogicRule]) -> GateRes
 
     # Shape-heuristic header checks (numeric / placeholder) only apply when
     # the headers could have been MISIDENTIFIED by the parser. Cells that
-    # the source explicitly placed inside <thead> are authoritative —
+    # the source explicitly marked as headers are authoritative —
     # financial reports legitimately label columns with years like "2024",
-    # and the gate must not second-guess source-authored <th>. Skip the
-    # shape heuristics for tables that have any <thead> cell in the grid.
-    has_source_thead = any(cell.get("is_thead", False) for row in grid for cell in row if cell)
+    # and the gate must not second-guess source-authored <th>. A row that
+    # simple_repair promoted is a guess and gets no such trust.
+    has_source_headers = (
+        source_headers
+        if source_headers is not None
+        else any(cell.get("is_thead", False) for row in grid for cell in row if cell)
+    )
 
     # Penalize numeric column headers — real headers are text labels, not values.
     # A column header like "25.000" or "· 12,000" signals the first row was
@@ -127,10 +145,11 @@ def assess_confidence(grid: List[List[Dict]], rules: List[LogicRule]) -> GateRes
     # level headers where the bottom level is numeric (e.g. a year label
     # '2018' under a text group 'Year Ended December 31,') are legitimate
     # financial / statistical / sports tables and must not trigger the guard.
-    import re
-
     def _is_numeric_token(h: str) -> bool:
         stripped = re.sub(r"[\s\$€£¥·•\-\+,.]", "", h.strip())
+        # A bare year is a label ("2025" over a column of figures).
+        if re.fullmatch(r"(19|20)\d\d", h.strip()):
+            return False
         return bool(stripped) and stripped.isdigit()
 
     def _is_placeholder_token(h: str) -> bool:
@@ -177,9 +196,18 @@ def assess_confidence(grid: List[List[Dict]], rules: List[LogicRule]) -> GateRes
         reasons.append("high_duplicate_positions")
     if conflict_ratio > 0:
         reasons.append("high_position_conflict")
-    if not has_source_thead and numeric_header_ratio > 0.30:
+    if not has_source_headers and numeric_header_ratio > 0.30:
         reasons.append("numeric_column_headers")
-    if not has_source_thead and placeholder_header_ratio > 0.30:
+    elif source_headers is False and any(
+        cell.get("is_thead", False) and _ENDS_IN_AMOUNT.search(cell.get("text") or "")
+        for row in grid
+        for cell in row
+        if cell
+    ):
+        # A row nobody marked as a header and that prints an amount is a line
+        # item (a receipt's first row), whatever share of the rules it touches.
+        reasons.append("numeric_column_headers")
+    if not has_source_headers and placeholder_header_ratio > 0.30:
         reasons.append("placeholder_column_headers")
 
     # Detect column-header coverage gaps: the table has column headers for some

@@ -355,6 +355,19 @@ def detect_header_block(rows):
     if not header_row_indices:
         return None
 
+    # A header names columns. Rows that each hold one cell, starting at col 0
+    # and short of the full width, name none: a receipt's item name on a line
+    # of its own above its price. (A lone group label over the value columns,
+    # "Year Ended December 31," beside an empty corner, does not start at
+    # col 0; a full-width title is left to the rules above.)
+    if all(
+        grid[r][0]["nonempty"]
+        and grid[r][0]["cs"] < max_cols
+        and len({c["origin"] for c in grid[r] if c["nonempty"]}) == 1
+        for r in header_row_indices
+    ):
+        return None
+
     # Body rows = non-divider rows from first_data_idx down.
     body_rows = [
         grid[r] for r in range(first_data_idx, n) if sum(1 for c in grid[r] if c["nonempty"]) >= 2

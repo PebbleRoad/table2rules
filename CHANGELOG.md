@@ -5,6 +5,20 @@ All notable changes to `table2rules` are documented here. Dates are in
 
 ## [Unreleased]
 
+### Fixed
+
+- **A receipt's first item no longer becomes the heading of every row below
+  it.** On a table that marks no header, `simple_repair` may promote the first
+  row. The gate has a check for headings that are figures
+  (`numeric_column_headers`), but it was skipped whenever the grid held a
+  `<thead>` cell, and a promoted row is one, so no guessed header was ever
+  checked. It now asks the source whether a header was marked. Two further
+  rules apply to a guessed header only: one that prints an amount (`20,000`,
+  `Coffee 4.50`) is a line item, and one cell at column 0 short of the full
+  width (an item name on its own line) names no columns. Such tables render
+  flat, row by row. Headers the source marks are trusted as before, and a bare
+  year (`2025`) is a label.
+
 ## [0.6.4] — 2026-07-15
 
 ### Fixed
