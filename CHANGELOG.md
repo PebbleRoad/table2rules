@@ -5,6 +5,8 @@ All notable changes to `table2rules` are documented here. Dates are in
 
 ## [Unreleased]
 
+## [0.6.5] — 2026-12-23
+
 ### Fixed
 
 - **A receipt's first item no longer becomes the heading of every row below
